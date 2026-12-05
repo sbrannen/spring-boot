@@ -6,6 +6,7 @@ package org.springframework.boot.test.context;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -102,13 +103,21 @@ public class SpringBootTestContextBootstrapper extends DefaultTestContextBootstr
 	@Override
 	protected ContextLoader resolveContextLoader(Class<?> testClass,
 			List<ContextConfigurationAttributes> configAttributesList) {
+		ContextLoader contextLoader = super.resolveContextLoader(testClass, configAttributesList);
 		Class<?>[] classes = getClasses(testClass);
 		if (!ObjectUtils.isEmpty(classes)) {
-			for (ContextConfigurationAttributes configAttributes : configAttributesList) {
-				addConfigAttributesClasses(configAttributes, classes);
+			if (contextLoader instanceof SpringBootContextLoader springBootContextLoader) {
+				// The classes are added once when the merged configuration is processed
+				// and take the place of any default configuration classes.
+				springBootContextLoader.setDetectDefaultConfigurationClasses(false);
+			}
+			else {
+				for (ContextConfigurationAttributes configAttributes : configAttributesList) {
+					addConfigAttributesClasses(configAttributes, classes);
+				}
 			}
 		}
-		return super.resolveContextLoader(testClass, configAttributesList);
+		return contextLoader;
 	}
 
 	private void addConfigAttributesClasses(ContextConfigurationAttributes configAttributes, Class<?>[] classes) {
@@ -126,6 +135,9 @@ public class SpringBootTestContextBootstrapper extends DefaultTestContextBootstr
 
 	@Override
 	protected MergedContextConfiguration processMergedContextConfiguration(MergedContextConfiguration mergedConfig) {
+		if (mergedConfig.getContextLoader() instanceof SpringBootContextLoader) {
+			mergedConfig = createModifiedConfig(mergedConfig, prependSpringBootTestClasses(mergedConfig));
+		}
 		Class<?>[] classes = getOrFindConfigurationClasses(mergedConfig);
 		List<String> propertySourceProperties = getAndProcessPropertySourceProperties(mergedConfig);
 		mergedConfig = createModifiedConfig(mergedConfig, classes, StringUtils.toStringArray(propertySourceProperties));
@@ -142,6 +154,28 @@ public class SpringBootTestContextBootstrapper extends DefaultTestContextBootstr
 			}
 		}
 		return mergedConfig;
+	}
+
+	/**
+	 * Add the classes declared via {@code @SpringBootTest} once, ahead of the classes
+	 * merged from the test class hierarchy, and remove duplicate classes, retaining the
+	 * first occurrence of each.
+	 * <p>
+	 * Removing duplicates does not affect the loaded context, since
+	 * {@code SpringApplication} retains only the first occurrence of each primary source,
+	 * but it ensures that test classes with equivalent configuration share the same
+	 * context cache key.
+	 * @param mergedConfig the merged context configuration
+	 * @return the classes for the merged context configuration
+	 */
+	private Class<?>[] prependSpringBootTestClasses(MergedContextConfiguration mergedConfig) {
+		Set<Class<?>> combined = new LinkedHashSet<>();
+		Class<?>[] declaredClasses = getClasses(mergedConfig.getTestClass());
+		if (declaredClasses != null) {
+			Collections.addAll(combined, declaredClasses);
+		}
+		Collections.addAll(combined, mergedConfig.getClasses());
+		return ClassUtils.toClassArray(combined);
 	}
 
 	private WebApplicationType getWebApplicationType(MergedContextConfiguration configuration) {

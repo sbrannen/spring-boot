@@ -97,6 +97,12 @@ public class SpringBootContextLoader extends AbstractContextLoader implements Ao
 
 	private static final Object NONE = new Object();
 
+	private boolean detectDefaultConfigurationClasses = true;
+
+	void setDetectDefaultConfigurationClasses(boolean detectDefaultConfigurationClasses) {
+		this.detectDefaultConfigurationClasses = detectDefaultConfigurationClasses;
+	}
+
 	@Override
 	public ApplicationContext loadContext(MergedContextConfiguration mergedConfig) throws Exception {
 		return loadContext(mergedConfig, Mode.STANDARD, null, null);
@@ -355,7 +361,7 @@ public class SpringBootContextLoader extends AbstractContextLoader implements Ao
 	@Override
 	public void processContextConfiguration(ContextConfigurationAttributes configAttributes) {
 		super.processContextConfiguration(configAttributes);
-		if (!configAttributes.hasResources()) {
+		if (this.detectDefaultConfigurationClasses && !configAttributes.hasResources()) {
 			Class<?>[] defaultConfigClasses = detectDefaultConfigurationClasses(configAttributes.getDeclaringClass());
 			configAttributes.setClasses(defaultConfigClasses);
 		}
